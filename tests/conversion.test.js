@@ -84,13 +84,15 @@ test('new filters clear old conversion and ignore stale sales and downloader res
   assert.match(element.innerHTML, /class="value">10%</);
 });
 
-test('changing downloader display to daily recalculates buyers for that day only', () => {
+test('changing the dashboard filter to one day recalculates buyers for that day only', () => {
   const { kpi, element } = setup();
   kpi.begin(1);
   kpi.setSales(1, { ...sales, rows: [row('yesterday', '2026-10-28'), row('today')] });
   kpi.setDownloaders(update);
   assert.match(element.innerHTML, /class="value">20%</);
-  kpi.setDownloaders({ ...update, view: { ...view, daily: true, range: { start: '2026-10-29', end: '2026-10-29' } } });
+  kpi.begin(2);
+  kpi.setSales(2, { ...sales, rows: [row('yesterday', '2026-10-28'), row('today')] });
+  kpi.setDownloaders({ ...update, view: { ...view, requestId: 2, range: { start: '2026-10-29', end: '2026-10-29' } } });
   assert.match(element.innerHTML, /class="value">10%</);
   assert.match(element.innerHTML, /1 pembeli \/ 10 downloader/);
 });

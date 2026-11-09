@@ -17,8 +17,8 @@ export function createDownloaderPanel({ chart, downloadCsv, dateLabel, rangeLabe
   function renderKpi(view, current, previous, loading = false) {
     const total = completeTotal(current);
     const prevTotal = completeTotal(previous);
-    const label = view.daily ? 'Downloader harian' : 'Total downloader';
-    const period = view.daily ? dateLabel(view.range.start) : rangeLabel(view.range.start, view.range.end);
+    const label = 'Total downloader';
+    const period = rangeLabel(view.range.start, view.range.end);
     let delta = '<span class="muted">Data belum tersedia/lengkap</span>';
     if (loading) delta = '<span class="muted">Sedang memuat…</span>';
     else if (total !== null && prevTotal === null) delta = '<span class="muted">Pembanding belum tersedia/lengkap</span>';
@@ -84,12 +84,7 @@ export function createDownloaderPanel({ chart, downloadCsv, dateLabel, rangeLabe
 
   async function load(source) {
     snapshot = source;
-    const daily = $('downloaderMode').value !== 'range';
-    const view = daily ? {
-      ...source, daily,
-      range: { start: source.range.end, end: source.range.end, days: 1 },
-      compare: { ...source.compare, start: source.compare.end, end: source.compare.end },
-    } : { ...source, daily };
+    const view = { ...source, range: { ...source.range }, compare: { ...source.compare } };
     controller?.abort();
     const active = new AbortController();
     controller = active;
@@ -115,8 +110,7 @@ export function createDownloaderPanel({ chart, downloadCsv, dateLabel, rangeLabe
     }
   }
 
-  $('reloadDownloaders').addEventListener('click', () => { if (snapshot) void load(snapshot); });
-  $('downloaderMode').addEventListener('change', () => { if (snapshot) void load(snapshot); });
+  $('reloadDownloaders').addEventListener('click', () => { if (snapshot) return load(snapshot); });
   $('exportDownloaders').addEventListener('click', () => {
     if (!latest?.current) return;
     const { current, previous, view } = latest;

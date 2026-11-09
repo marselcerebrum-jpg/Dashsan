@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDownloaderPanel } from '../web/downloaders.js';
 import { compareRange } from '../web/comparison.js';
+import { createConversionKpi } from '../web/conversion.js';
 
 function setup(fetchImpl, onUpdate) {
   const elements = new Map();
@@ -20,7 +21,6 @@ function setup(fetchImpl, onUpdate) {
     apiUrl: (path) => new URL(path, 'http://localhost'),
     onUpdate,
   });
-  globalThis.document.getElementById('downloaderMode').value = 'range';
   return { panel, elements, charts, exports };
 }
 
@@ -89,19 +89,19 @@ test('late responses from an old platform filter never overwrite the selected fi
   assert.equal(ui.charts.length, 1);
 });
 
-test('daily mode requests only the final day and its matching comparison date', async () => {
+test('default load totals the entire dashboard range and comparison instead of just the final day', async () => {
   const calls = [];
   const ui = setup(async (url) => {
     calls.push(url);
-    return Response.json(payload(url.searchParams.get('start_date'), [10]));
+    return Response.json(payload(url.searchParams.get('start_date'), [10, 20]));
   });
-  ui.elements.get('downloaderMode').value = 'daily';
   await ui.panel.load(view);
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-10-29', '2026-10-29'], ['2026-10-27', '2026-10-27']]);
-  assert.match(ui.elements.get('downloaderKpi').innerHTML, /Downloader harian/);
-  assert.match(ui.elements.get('downloaderKpi').innerHTML, /vs 2 hari sebelumnya \(10\)/);
-  assert.match(ui.elements.get('downloaderRange').textContent, /2026-10-29–2026-10-29/);
+  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-10-28', '2026-10-29'], ['2026-10-26', '2026-10-27']]);
+  assert.match(ui.elements.get('downloaderKpi').innerHTML, /Total downloader/);
+  assert.match(ui.elements.get('downloaderKpi').innerHTML, /class="value">30</);
+  assert.match(ui.elements.get('downloaderKpi').innerHTML, /vs 2 hari sebelumnya \(30\)/);
+  assert.match(ui.elements.get('downloaderRange').textContent, /2026-10-28–2026-10-29/);
 });
 
 test('all-platform period mode chunks requests by day instead of one long-running server invocation', async () => {
@@ -136,33 +136,32 @@ test('downloader occupies one KPI and asynchronous updates preserve the transact
   assert.equal(sales.innerHTML, originalSales);
 });
 
-test('conversion receives the same filtered downloader totals and daily scope displayed by the panel', async () => {
+test('conversion receives full filtered downloader totals and the exact dashboard scope', async () => {
   const updates = [];
-  const ui = setup(async (url) => Response.json(payload(url.searchParams.get('start_date'), [10])), (value) => updates.push(value));
-  ui.elements.get('downloaderMode').value = 'daily';
+  const ui = setup(async (url) => Response.json(payload(url.searchParams.get('start_date'), [10, 20])), (value) => updates.push(value));
   await ui.panel.load({ ...view, requestId: 7 });
   assert.equal(updates[0].loading, true);
   const latest = updates.at(-1);
   assert.equal(latest.loading, false);
   assert.equal(latest.view.requestId, 7);
-  assert.deepEqual(latest.view.range, { start: '2026-10-29', end: '2026-10-29', days: 1 });
-  assert.equal(latest.current.summary.total, 10);
-  assert.equal(latest.previous.data[0].date, '2026-10-27');
+  assert.deepEqual(latest.view.range, view.range);
+  assert.equal(latest.current.summary.total, 30);
+  assert.equal(latest.previous.data[0].date, '2026-10-26');
   assert.equal(latest.view.compare.short, '2 hari sebelumnya');
 });
 
-test('daily mode preserves the selected year comparison label and dates for conversion', async () => {
+test('year comparison preserves its entire range and label for conversion', async () => {
   const updates = [];
-  const ui = setup(async (url) => Response.json(payload(url.searchParams.get('start_date'), [10])), (value) => updates.push(value));
-  ui.elements.get('downloaderMode').value = 'daily';
+  const ui = setup(async (url) => Response.json(payload(url.searchParams.get('start_date'), [10, 20])), (value) => updates.push(value));
   await ui.panel.load({ ...view, compare: { mode: 'yoy', short: 'tahun lalu', start: '2025-10-28', end: '2025-10-29' } });
   const latest = updates.at(-1);
   assert.equal(latest.view.compare.short, 'tahun lalu');
-  assert.equal(latest.view.compare.start, '2025-10-29');
-  assert.equal(latest.previous.data[0].date, '2025-10-29');
+  assert.equal(latest.view.compare.start, '2025-10-28');
+  assert.equal(latest.previous.data[0].date, '2025-10-28');
+  assert.equal(latest.previous.summary.total, 30);
 });
 
-test('monthly comparison fetches four matching days and daily mode uses their final date', async () => {
+test('monthly comparison fetches all four matching days and reload preserves both ranges', async () => {
   const calls = [];
   const ui = setup(async (url) => {
     calls.push(url);
@@ -176,8 +175,54 @@ test('monthly comparison fetches four matching days and daily mode uses their fi
   assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-11-01', '2026-11-04'], ['2026-10-01', '2026-10-04']]);
   assert.match(ui.elements.get('downloaderKpi').innerHTML, /vs bulan lalu \(40\)/);
   calls.length = 0;
-  ui.elements.get('downloaderMode').value = 'daily';
-  await ui.panel.load(source);
-  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-11-04', '2026-11-04'], ['2026-10-04', '2026-10-04']]);
-  assert.match(ui.elements.get('downloaderKpi').innerHTML, /vs bulan lalu \(10\)/);
+  await ui.elements.get('reloadDownloaders').handlers.click();
+  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-11-01', '2026-11-04'], ['2026-10-01', '2026-10-04']]);
+  assert.match(ui.elements.get('downloaderKpi').innerHTML, /vs bulan lalu \(40\)/);
+});
+
+test('downloader and conversion stay aligned to the full dashboard range for every comparison and platform change', async () => {
+  for (const mode of ['prev', 'yoy', 'mom']) {
+    const element = { innerHTML: '' };
+    const conversion = createConversionKpi({
+      element, esc: String, num: String, pct: (value) => `${Number((value * 100).toFixed(1))}%`,
+      rangeLabel: (start, end) => `${start}–${end}`,
+    });
+    const updates = [];
+    const ui = setup(async (url) => {
+      const start = url.searchParams.get('start_date');
+      const end = url.searchParams.get('end_date');
+      const days = (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
+      return Response.json(payload(start, Array(days).fill(start >= '2026-11-01' ? 10 : 20)));
+    }, (value) => { updates.push(value); conversion.setDownloaders(value); });
+    const source = { ...view, requestId: 1, range: { start: '2026-11-01', end: '2026-11-09', days: 9 }, compare: compareRange(mode, '2026-11-01', '2026-11-09') };
+    const buyer = (custKey, day, platform = 'jadiasn', status = 1) => ({ custKey, day, platform, status });
+    const sales = {
+      rows: [buyer('early', '2026-11-01'), buyer('middle', '2026-11-03'), buyer('late', '2026-11-08'), buyer('early', '2026-11-09'), buyer('pending', '2026-11-04', 'jadiasn', 0), buyer('other', '2026-11-09', 'cerebrum')],
+      previousRows: [buyer('old', source.compare.start), buyer('old', source.compare.end)], complete: true, previousComplete: true,
+    };
+    conversion.begin(1);
+    conversion.setSales(1, sales);
+    await ui.panel.load(source);
+    const result = updates.at(-1);
+    assert.deepEqual(result.view.range, source.range);
+    assert.deepEqual(result.view.compare, source.compare);
+    assert.equal(result.current.summary.days, 9);
+    assert.equal(result.current.summary.total, 90);
+    assert.equal(result.previous.summary.days, 9);
+    assert.equal(result.previous.summary.total, 180);
+    assert.match(ui.elements.get('downloaderKpi').innerHTML, /class="value">90</);
+    assert.match(element.innerHTML, /class="value">3.3%</);
+    assert.match(element.innerHTML, /3 pembeli \/ 90 downloader/);
+    assert.ok(element.innerHTML.includes(`vs ${source.compare.short} (0.6%)`));
+    assert.match(element.innerHTML, /2026-11-01–2026-11-09/);
+
+    const oneDay = { ...source, requestId: 2, platform: 'cerebrum', platformLabel: 'Cerebrum', range: { start: '2026-11-09', end: '2026-11-09', days: 1 }, compare: compareRange(mode, '2026-11-09', '2026-11-09') };
+    conversion.begin(2);
+    conversion.setSales(2, { ...sales, previousRows: [buyer('previous-cerebrum', oneDay.compare.start, 'cerebrum')] });
+    await ui.panel.load(oneDay);
+    assert.match(ui.elements.get('downloaderKpi').innerHTML, /class="value">10</);
+    assert.match(element.innerHTML, /class="value">10%</);
+    assert.match(element.innerHTML, /1 pembeli \/ 10 downloader/);
+    assert.match(element.innerHTML, /2026-11-09–2026-11-09/);
+  }
 });
