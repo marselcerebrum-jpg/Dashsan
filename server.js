@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentApi } from './agent.js';
 import { createDownloaderService, requestDailyDownloader } from './downloader.js';
+import { badDayTtlMs, requestTransactions } from './markaz-transactions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -109,34 +110,8 @@ async function fetchChunk(platform, start, end, status) {
   return data;
 }
 
-async function requestApi(mode, platform, start, end, status) {
-  const url = new URL(`${API_BASE_URL}/api/transaction`);
-  url.searchParams.set('platform', platform);
-  if (start === end) url.searchParams.set('date', start);
-  else {
-    url.searchParams.set('start_date', start);
-    url.searchParams.set('end_date', end);
-  }
-  if (status !== '') url.searchParams.set('status', status);
-  const headers = { Accept: 'application/json' };
-  if (mode.query) url.searchParams.set(mode.query, API_KEY);
-  else headers[mode.header] = API_KEY;
-
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(60000) });
-  let body;
-  try {
-    body = await res.json();
-  } catch {
-    throw Object.assign(new Error(`Respons API bukan JSON (HTTP ${res.status})`), { code: 502, httpStatus: res.status });
-  }
-  if (!res.ok || body.status === false) {
-    const unauthorized = res.status === 401 || res.status === 403 || /api key/i.test(body.message || '');
-    throw Object.assign(new Error(body.message || `API error HTTP ${res.status}`), {
-      code: unauthorized ? 401 : 502,
-      httpStatus: res.status,
-    });
-  }
-  return Array.isArray(body.data) ? body.data : [];
+function requestApi(mode, platform, start, end, status) {
+  return requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode: mode, platform, start, end, status });
 }
 
 // platform "all" = gabungan semua platform di PLATFORMS. Platform yang gagal dilewati dan dilaporkan
@@ -195,7 +170,7 @@ async function fetchChunkSafe(platform, start, end, status, badDays) {
   } catch (err) {
     if (!(err.httpStatus >= 500)) throw err;
     if (start === end) {
-      badDayCache.set(`${platform}|${start}|${status}`, Date.now() + 30 * 60 * 1000);
+      badDayCache.set(`${platform}|${start}|${status}`, Date.now() + badDayTtlMs(start, todayStr()));
       badDays.push(start);
       return [];
     }
