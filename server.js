@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentApi } from './agent.js';
-import { createDownloaderService, requestDailyDownloader } from './downloader.js';
+import { createDownloaderService, requestDownloaderMetrics } from './downloader.js';
+import { createMarkazLimiter } from './markaz-limiter.js';
 import { badDayTtlMs, requestTransactions } from './markaz-transactions.js';
 import { blobStorage, createSalesStore, fileStorage, toRanges } from './sales-store.js';
 import { del as blobDel, get as blobGet, list as blobList, put as blobPut } from '@vercel/blob';
@@ -71,9 +72,12 @@ const fmt = (d) => d.toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
 const todayStr = () => fmt(new Date(Date.now() + 7 * 3600000)); // WIB
 
+// Satu antrean untuk semua request ke Markaz dari proses ini (aturan Markaz: 1 request pada satu waktu, 60/menit).
+const markaz = createMarkazLimiter();
+
 const downloaders = createDownloaderService({
-  platforms: PLATFORMS, today: todayStr, demo: DEMO,
-  requestDaily: (platform, date) => requestDailyDownloader({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, date }),
+  platforms: PLATFORMS, today: todayStr, demo: DEMO, limiter: markaz,
+  requestMetrics: (platforms, start, end) => requestDownloaderMetrics({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platforms, start, end }),
 });
 
 // Simpanan transaksi 2 bulan: Blob privat di Vercel, file .data/ di lokal, nonaktif di mode demo.

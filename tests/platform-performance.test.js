@@ -46,29 +46,32 @@ test('incomplete platform details identify the failed dates without hiding succe
   assert.ok(Number.isNaN(platformMetrics({ total: 100, success: 10 }, 'conversion', result.per_platform[1]).conversion));
 });
 
-test('daily chunks preserve independent platform completeness across the full selected period', async () => {
+test('31-day chunks preserve independent platform completeness across the full selected period', async () => {
   const calls = [];
   const progress = [];
-  const result = await fetchDownloaderRange({ apiUrl, platform: 'all', range, signal: new AbortController().signal,
+  const long = { start: '2026-10-01', end: '2026-11-02', days: 33 };
+  const dayList = (s, e) => { const out = []; for (let d = s; d <= e; d = new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10)) out.push(d); return out; };
+  const result = await fetchDownloaderRange({ apiUrl, platform: 'all', range: long, signal: new AbortController().signal,
     onProgress: (days) => progress.push(days),
     fetchImpl: async (url) => {
       calls.push(url);
-      const missing = url.searchParams.get('start_date') === range.end;
+      const days = dayList(url.searchParams.get('start_date'), url.searchParams.get('end_date'));
+      const missing = days.includes(long.end);
       return Response.json({ status: true, demo: true,
-        data: [{ date: url.searchParams.get('start_date'), total: missing ? null : 10, known_total: 10, missing_platforms: missing ? ['b'] : [] }],
+        data: days.map((date) => ({ date, total: date === long.end ? null : 10, known_total: 10, missing_platforms: date === long.end ? ['b'] : [] })),
         per_platform: [
-          { platform: 'a', complete: true, total: 10, known_total: 10, complete_days: 1, days: 1 },
-          { platform: 'b', complete: !missing, total: missing ? null : 0, known_total: 0, complete_days: missing ? 0 : 1, days: 1 },
+          { platform: 'a', complete: true, total: 10 * days.length, known_total: 10 * days.length, complete_days: days.length, days: days.length },
+          { platform: 'b', complete: !missing, total: missing ? null : 0, known_total: 0, complete_days: days.length - (missing ? 1 : 0), days: days.length },
         ],
       });
     },
   });
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [[range.start, range.start], [range.end, range.end]]);
-  assert.deepEqual(progress, [1, 2]);
+  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-02']]);
+  assert.deepEqual(progress, [31, 33]);
   assert.deepEqual(result.per_platform, [
-    { platform: 'a', known_total: 20, complete_days: 2, days: 2, complete: true, total: 20 },
-    { platform: 'b', known_total: 0, complete_days: 1, days: 2, complete: false, total: null },
+    { platform: 'a', known_total: 330, complete_days: 33, days: 33, complete: true, total: 330 },
+    { platform: 'b', known_total: 0, complete_days: 32, days: 33, complete: false, total: null },
   ]);
   assert.equal(result.summary.total, null);
   assert.equal(result.demo, true);

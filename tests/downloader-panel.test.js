@@ -104,15 +104,15 @@ test('default load totals the entire dashboard range and comparison instead of j
   assert.match(ui.elements.get('downloaderRange').textContent, /2026-10-28–2026-10-29/);
 });
 
-test('all-platform period mode chunks requests by day instead of one long-running server invocation', async () => {
+test('all-platform period mode requests up to 31 days per server call (one Markaz daily-metrics request)', async () => {
   const calls = [];
   const ui = setup(async (url) => {
     calls.push(url);
-    return Response.json(payload(url.searchParams.get('start_date'), [10]));
+    return Response.json(payload(url.searchParams.get('start_date'), [10, 10]));
   });
   await ui.panel.load({ ...view, platform: 'all', platformLabel: 'Semua platform' });
-  assert.equal(calls.length, 4);
-  assert.equal(calls.every((url) => url.searchParams.get('start_date') === url.searchParams.get('end_date')), true);
+  assert.equal(calls.length, 2, 'periode dan pembanding masing-masing satu permintaan');
+  assert.deepEqual(calls.map((url) => [url.searchParams.get('start_date'), url.searchParams.get('end_date')]), [['2026-10-28', '2026-10-29'], ['2026-10-26', '2026-10-27']]);
   assert.match(ui.elements.get('downloaderKpi').innerHTML, />20</);
 });
 

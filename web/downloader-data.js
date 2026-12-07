@@ -1,11 +1,13 @@
 const nextDay = (date) => new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
-// Keep each Vercel invocation short; both dashboard views share this range reader.
+// Server mengambil 31 hari semua platform dalam satu request Markaz (daily-metrics), jadi browser meminta
+// per 31 hari: cukup singkat untuk satu fungsi Vercel. Kedua tampilan dashboard memakai pembaca ini.
+export const DOWNLOADER_CHUNK_DAYS = 31;
 export async function fetchDownloaderRange({ apiUrl, platform, range, signal, onProgress = () => {}, fetchImpl = fetch }) {
   const data = [];
   const byPlatform = new Map();
   let demo = false;
-  const chunkSize = platform === 'all' ? 1 : 7;
+  const chunkSize = DOWNLOADER_CHUNK_DAYS;
   for (let start = range.start; start <= range.end;) {
     signal.throwIfAborted();
     let end = start;
