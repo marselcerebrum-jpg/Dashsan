@@ -86,7 +86,7 @@ const salesStorage = process.env.BLOB_READ_WRITE_TOKEN
   : (process.env.VERCEL ? null : fileStorage({ fs, path, root: process.env.SALES_STORE_DIR || path.join(__dirname, '.data') }));
 const salesStore = DEMO || !salesStorage ? null : createSalesStore({
   storage: salesStorage, platforms: PLATFORMS, today: todayStr,
-  fetchRange: (platform, start, end) => requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, start, end, timeoutMs: 30000 }),
+  fetchRange: (platform, start, end) => markaz.run(() => requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, start, end, timeoutMs: 30000 })),
 });
 
 function splitRange(start, end) {
@@ -115,18 +115,28 @@ const LOOKBACK_DAYS = 2;
 const hasPaidDate = (t) => Number(t.status) === 1 && DATE_RE.test(String(t.paid_date || '').slice(0, 10));
 const closingDate = (t) => String(hasPaidDate(t) ? t.paid_date : t.date).slice(0, 10);
 
+// Semua request transaksi lewat antrean Markaz bersama; request identik yang sedang berjalan/menunggu digabung.
+const inflight = new Map();
 async function fetchChunk(platform, start, end, status) {
   const key = `${platform}|${start}|${end}|${status}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.data;
+  if (inflight.has(key)) return inflight.get(key);
 
-  const data = await requestApi(authMode, platform, start, end, status);
-  cache.set(key, { data, expires: Date.now() + cacheTtl(end) });
-  return data;
-}
-
-function requestApi(mode, platform, start, end, status) {
-  return requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode: mode, platform, start, end, status });
+  const attempt = () => markaz.run(async () => {
+    const fresh = cache.get(key);
+    if (fresh && fresh.expires > Date.now()) return fresh.data;
+    const data = await requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, start, end, status });
+    cache.set(key, { data, expires: Date.now() + cacheTtl(end) });
+    return data;
+  });
+  // HTTP 429 dengan Retry-After panjang: antrean sudah ditahan sesuai Retry-After, lalu dicoba sekali lagi
+  const promise = attempt().catch((err) => {
+    if (err.httpStatus === 429 && (err.retryAfterMs || 0) <= 30000) return attempt();
+    throw err;
+  });
+  inflight.set(key, promise);
+  try { return await promise; } finally { inflight.delete(key); }
 }
 
 // platform "all" = gabungan semua platform di PLATFORMS. Platform yang gagal dilewati dan dilaporkan
@@ -209,13 +219,8 @@ async function fetchCreatedRange(platform, start, end, status, badDays = []) {
   const liveDays = [];
   for (let d = start; d <= end; d = fmt(addDays(toDate(d), 1))) if (!stored.has(d)) liveDays.push(d);
   const chunks = toRanges(liveDays).flatMap(([s, e]) => splitRange(s, e));
-  // maksimal 3 request paralel agar tidak membebani API
-  for (let i = 0; i < chunks.length; i += 3) {
-    const part = await Promise.all(
-      chunks.slice(i, i + 3).map(([s, e]) => fetchChunkSafe(platform, s, e, status, badDays)),
-    );
-    for (const p of part) out.push(...p);
-  }
+  // berurutan: antrean Markaz hanya menjalankan satu request pada satu waktu
+  for (const [s, e] of chunks) out.push(...await fetchChunkSafe(platform, s, e, status, badDays));
   // hilangkan duplikat bila ada
   const seen = new Set();
   return out.filter((t) => {

@@ -94,7 +94,7 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 
 ### Rentang, cache, dan data parsial
 
-- Permintaan upstream dibagi menjadi potongan maksimal 31 hari. Pertahankan batching terbatas yang ada; jangan menjalankan semua platform/bulan sekaligus tanpa batas.
+- Permintaan upstream dibagi menjadi potongan maksimal 31 hari. Semua request transaksi (dashboard, Agent Tele, sinkronisasi) dan downloader melewati antrean `markaz-limiter.js` yang sama: satu request pada satu waktu, maks 50 per 60 detik per instance, ditahan sesuai `Retry-After` setelah HTTP 429 (request transaksi dicoba sekali lagi bila jedanya ≤30 detik). Request identik yang sedang menunggu digabung. Jangan memanggil Markaz di luar antrean ini atau di dalam callback antrean (akan saling menunggu).
 - Endpoint dashboard membatasi rentang sesuai `MAX_RANGE_DAYS` (saat ini 400). Agregasi tahunan mengambil data per bulan.
 - Cache transaksi saat ini sekitar 2 menit untuk rentang terbaru dan 30 menit untuk data lampau. Cache memori hanya berlaku per proses/instance.
 - Rentang dengan error upstream 5xx dapat dipecah sampai per hari; hari yang tetap gagal dilewati dengan peringatan. Jangan menelan error autentikasi sebagai hari kosong.

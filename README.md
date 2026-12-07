@@ -66,8 +66,11 @@ npm test
 
 ### Transaksi
 
-- Rentang tanggal panjang dipecah per 31 hari ke API (maks 3 request paralel) dan di-cache di memori
-  (2 menit untuk data hari ini, 30 menit untuk data lampau).
+- Rentang tanggal panjang dipecah per 31 hari ke API dan di-cache di memori (2 menit untuk data hari
+  ini, 30 menit untuk data lampau). Sesuai aturan Markaz, semua request (transaksi, downloader, Agent
+  Tele, sinkronisasi) dijalankan satu per satu lewat antrean bersama, maksimal 50 per menit per instance;
+  HTTP 429 ditunggu sesuai `Retry-After`. Akibatnya rentang panjang yang belum tersimpan/ter-cache
+  dimuat lebih lambat, tetapi tidak lagi gagal karena beban.
 - Rentang maksimal 400 hari per permintaan.
 - Error sementara Markaz (HTTP 5xx/429, koneksi putus) dicoba ulang sekali; hari yang tetap gagal
   dicoba lagi setelah 2 menit (7 hari terakhir) atau 10 menit (tanggal lama).
