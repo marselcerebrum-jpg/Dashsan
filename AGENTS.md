@@ -30,6 +30,8 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 | File | Tanggung jawab |
 |---|---|
 | `server.js` | Konfigurasi/env, Basic Auth, file statis, proxy Markaz, normalisasi tanggal closing, pemecahan rentang, cache, dan data demo |
+| `markaz-transactions.js` | Request transaksi Markaz dengan satu retry gangguan sementara dan masa tunggu hari gagal |
+| `sales-store.js` | Simpanan transaksi 2 bulan di Blob privat, sinkronisasi dengan retry, pembacaan per hari, dan status cakupan |
 | `downloader.js` | Validasi rentang downloader, request harian per platform, cache, batas concurrency, dan agregasi data parsial |
 | `agent.js` | API Agent Tele, autentikasi menu/cron, state, grup bot, fakta per platform, template, pengiriman, dan riwayat |
 | `all-insight.js` | Fakta/laporan All, agregat bulanan/tahunan, target default, dan variabel All |
@@ -94,6 +96,7 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 - Endpoint dashboard membatasi rentang sesuai `MAX_RANGE_DAYS` (saat ini 400). Agregasi tahunan mengambil data per bulan.
 - Cache transaksi saat ini sekitar 2 menit untuk rentang terbaru dan 30 menit untuk data lampau. Cache memori hanya berlaku per proses/instance.
 - Rentang dengan error upstream 5xx dapat dipecah sampai per hari; hari yang tetap gagal dilewati dengan peringatan. Jangan menelan error autentikasi sebagai hari kosong.
+- Simpanan 2 bulan (`sales-store.js`): hari tanggal dibuat dari 62 hari lalu sampai 3 hari lalu (WIB) disimpan di Blob privat `sales/v1/<slug>/<YYYY-MM>.json` dengan field yang dipakai aplikasi saja; 3 hari terakhir selalu live karena status/pembayaran masih bisa berubah. Pembaca memakai hari tersimpan lalu mengambil sisanya dari Markaz; kegagalan baca simpanan jatuh ke live. Sinkronisasi berjalan sesudah cron Agent Tele (juga saat jadwal kirim dilewati), tidak boleh mendahului atau menggagalkan pengiriman, memulai request baru hanya sampai 210 detik, dan mencoba ulang hari gagal sampai berhasil atau batas waktu. Hari gagal tidak disimpan sebagai kosong. Jika definisi field/finalitas berubah, naikkan versi prefix agar data lama tidak tercampur.
 - Data gagal dimuat berbeda dari omzet nol. Pertahankan atau tingkatkan penyampaian `warnings` dan penanda data parsial pada fitur yang diubah.
 - TOEFL Academy pernah bermasalah pada 16 Agustus dan 25 September 2026. Itu catatan historis, bukan alasan memblokir tanggal secara permanen.
 - Demo harus jelas diberi label data contoh. Jangan melaporkan hasil demo sebagai angka penjualan atau bukti koneksi live.

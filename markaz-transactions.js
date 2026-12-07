@@ -3,7 +3,7 @@ const DAY_MS = 86400000;
 const transient = (status) => status === 429 || status >= 500;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function requestTransactions({ baseUrl, apiKey, authMode, platform, start, end, status = '', fetchImpl = fetch, retryDelay = wait }) {
+export async function requestTransactions({ baseUrl, apiKey, authMode, platform, start, end, status = '', timeoutMs = 60000, fetchImpl = fetch, retryDelay = wait }) {
   const url = new URL(`${baseUrl}/api/transaction`);
   url.searchParams.set('platform', platform);
   if (start === end) url.searchParams.set('date', start);
@@ -20,9 +20,9 @@ export async function requestTransactions({ baseUrl, apiKey, authMode, platform,
     const retry = attempt === 0;
     let res;
     try {
-      res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(60000) });
+      res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
-      // Koneksi putus cepat dicoba ulang; timeout 60 detik tidak diulang agar fungsi Vercel tidak kehabisan waktu.
+      // Koneksi putus cepat dicoba ulang; timeout tidak diulang agar fungsi Vercel tidak kehabisan waktu.
       if (retry && err?.name !== 'TimeoutError' && err?.name !== 'AbortError') { await retryDelay(300); continue; }
       throw err;
     }

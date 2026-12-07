@@ -70,6 +70,16 @@ npm test
 - Rentang tanggal panjang dipecah per 31 hari ke API (maks 3 request paralel) dan di-cache di memori
   (2 menit untuk data hari ini, 30 menit untuk data lampau).
 - Rentang maksimal 400 hari per permintaan.
+- Error sementara Markaz (HTTP 5xx/429, koneksi putus) dicoba ulang sekali; hari yang tetap gagal
+  dicoba lagi setelah 2 menit (7 hari terakhir) atau 10 menit (tanggal lama).
+- **Simpanan 2 bulan** (`sales-store.js`): transaksi per tanggal dibuat dari 62 hari terakhir sampai
+  3 hari lalu disimpan di Vercel Blob privat `sales/v1/<platform>/<YYYY-MM>.json` (lokal: `.data/sales/`).
+  Dashboard dan Agent Tele membaca hari tersimpan dari sana dan mengambil sisanya (3 hari terakhir,
+  data lebih lama dari 2 bulan, atau hari yang belum tersimpan) langsung dari Markaz.
+  Sinkronisasi berjalan sesudah setiap cron Agent Tele (tiap 3 jam, juga saat jadwal kirim nonaktif):
+  hari yang gagal dipecah dan dicoba ulang sampai berhasil atau batas waktu habis, lalu dilanjutkan
+  pada cron berikutnya. Hari gagal tidak pernah disimpan sebagai kosong. Cakupan dapat dicek di
+  `GET /api/sales-store` (login dashboard).
 - Chart.js 4.4.1 disertakan di `web/vendor` (lisensi MIT) agar tetap jalan meski CDN diblokir.
 
 ## Deploy ke Vercel

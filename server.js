@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { createAgentApi } from './agent.js';
 import { createDownloaderService, requestDailyDownloader } from './downloader.js';
 import { badDayTtlMs, requestTransactions } from './markaz-transactions.js';
+import { blobStorage, createSalesStore, fileStorage, toRanges } from './sales-store.js';
+import { del as blobDel, get as blobGet, list as blobList, put as blobPut } from '@vercel/blob';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +74,15 @@ const todayStr = () => fmt(new Date(Date.now() + 7 * 3600000)); // WIB
 const downloaders = createDownloaderService({
   platforms: PLATFORMS, today: todayStr, demo: DEMO,
   requestDaily: (platform, date) => requestDailyDownloader({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, date }),
+});
+
+// Simpanan transaksi 2 bulan: Blob privat di Vercel, file .data/ di lokal, nonaktif di mode demo.
+const salesStorage = process.env.BLOB_READ_WRITE_TOKEN
+  ? blobStorage({ get: blobGet, put: blobPut, del: blobDel, list: blobList })
+  : (process.env.VERCEL ? null : fileStorage({ fs, path, root: process.env.SALES_STORE_DIR || path.join(__dirname, '.data') }));
+const salesStore = DEMO || !salesStorage ? null : createSalesStore({
+  storage: salesStorage, platforms: PLATFORMS, today: todayStr,
+  fetchRange: (platform, start, end) => requestTransactions({ baseUrl: API_BASE_URL, apiKey: API_KEY, authMode, platform, start, end, timeoutMs: 30000 }),
 });
 
 function splitRange(start, end) {
@@ -184,8 +195,16 @@ async function fetchChunkSafe(platform, start, end, status, badDays) {
 
 async function fetchCreatedRange(platform, start, end, status, badDays = []) {
   if (DEMO) return demoTransactions(platform, start, end, status);
-  const chunks = splitRange(start, end);
+  // hari yang sudah tersimpan (±2 bulan terakhir) dibaca dari Blob; sisanya diambil langsung dari Markaz
+  let stored = new Map();
+  if (salesStore) {
+    try { stored = await salesStore.getDays(platform, start, end); } catch (err) { console.error('[sales-store] baca gagal', err.message); }
+  }
   const out = [];
+  for (const rows of stored.values()) out.push(...(status === '' ? rows : rows.filter((t) => String(t.status) === status)));
+  const liveDays = [];
+  for (let d = start; d <= end; d = fmt(addDays(toDate(d), 1))) if (!stored.has(d)) liveDays.push(d);
+  const chunks = toRanges(liveDays).flatMap(([s, e]) => splitRange(s, e));
   // maksimal 3 request paralel agar tidak membebani API
   for (let i = 0; i < chunks.length; i += 3) {
     const part = await Promise.all(
@@ -294,6 +313,15 @@ async function handleApi(req, res, url) {
       return sendJson(res, code, { status: false, message: code === 502 ? 'Data downloader belum dapat dimuat. Silakan coba lagi.' : err.message, data: null });
     }
   }
+  if (url.pathname === '/api/sales-store') {
+    if (!salesStore) return sendJson(res, 200, { status: true, enabled: false, demo: DEMO });
+    try {
+      return sendJson(res, 200, { status: true, enabled: true, storage: process.env.BLOB_READ_WRITE_TOKEN ? 'vercel-blob' : 'file-lokal', ...(await salesStore.status()) });
+    } catch (err) {
+      console.error('[sales-store] status', err.message);
+      return sendJson(res, 502, { status: false, message: 'Status simpanan data belum dapat dibaca.' });
+    }
+  }
   if (url.pathname !== '/api/transactions') return sendJson(res, 404, { status: false, message: 'Not found' });
 
   const platform = (url.searchParams.get('platform') || DEFAULT_PLATFORM).trim();
@@ -369,7 +397,7 @@ function authorized(req, res) {
 let agentApi;
 function handler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  agentApi ??= createAgentApi({ root: __dirname, sendJson, getTransactions, PLATFORMS });
+  agentApi ??= createAgentApi({ root: __dirname, sendJson, getTransactions, PLATFORMS, syncSales: salesStore?.sync });
   // cron punya pengaman sendiri (CRON_SECRET), jadi tidak memakai password dashboard
   if (url.pathname === '/api/agent/cron') return agentApi(req, res, url);
   const isAgent = url.pathname.startsWith('/api/agent/');

@@ -16,6 +16,9 @@ const TELEGRAM_TOKEN = () => process.env.TELEGRAM_BOT_TOKEN || '';
 const CLAUDE_MODEL = () => process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 const STATE_PATH = 'agent/state.json';
 const SLOTS = [0, 3, 6, 9, 12, 15, 18, 21]; // jam WIB
+// Sinkronisasi data hanya memulai request baru sampai 210 detik sejak cron mulai; request terakhir
+// (timeout 30 detik + 1 retry) dan penulisan Blob masih muat di maxDuration 300 detik.
+const SALES_SYNC_START_LIMIT = 210 * 1000;
 const HISTORY_MAX = 150;
 
 const DEFAULT_STATE = {
@@ -775,24 +778,41 @@ export function createAgentApi(deps) {
     return g;
   }
 
+  async function scheduledSend(url) {
+    const now = wibNow();
+    const slot = Math.floor(now.getUTCHours() / 3) * 3;
+    const key = `${ymd(now)}-${slot}`;
+    const state = await loadState(root);
+    if (!state.schedule.enabled) return { status: true, skipped: 'jadwal nonaktif' };
+    if (!state.schedule.slots.includes(slot)) return { status: true, skipped: `slot ${slot}.00 tidak aktif` };
+    if (state.lastSlot === key && url.searchParams.get('force') !== '1') return { status: true, skipped: 'slot ini sudah terkirim' };
+    state.lastSlot = key;
+    await saveState(root, state); // kunci dulu supaya tidak terkirim dobel
+    const results = await runGroups(deps, state, activeGroups(state), `jadwal ${String(slot).padStart(2, '0')}.00`);
+    await saveState(root, state);
+    return { status: true, slot, results };
+  }
+
   return async function handleAgent(req, res, url) {
     const route = url.pathname.replace(/^\/api\/agent\/?/, '');
     try {
       // dipanggil Vercel Cron (GET, tanpa password dashboard tapi wajib CRON_SECRET)
       if (route === 'cron') {
         if (!cronAuthorized(req)) return sendJson(res, 401, { status: false, message: 'unauthorized' });
-        const now = wibNow();
-        const slot = Math.floor(now.getUTCHours() / 3) * 3;
-        const key = `${ymd(now)}-${slot}`;
-        const state = await loadState(root);
-        if (!state.schedule.enabled) return sendJson(res, 200, { status: true, skipped: 'jadwal nonaktif' });
-        if (!state.schedule.slots.includes(slot)) return sendJson(res, 200, { status: true, skipped: `slot ${slot}.00 tidak aktif` });
-        if (state.lastSlot === key && url.searchParams.get('force') !== '1') return sendJson(res, 200, { status: true, skipped: 'slot ini sudah terkirim' });
-        state.lastSlot = key;
-        await saveState(root, state); // kunci dulu supaya tidak terkirim dobel
-        const results = await runGroups(deps, state, activeGroups(state), `jadwal ${String(slot).padStart(2, '0')}.00`);
-        await saveState(root, state);
-        return sendJson(res, 200, { status: true, slot, results });
+        const startedAt = Date.now();
+        const result = await scheduledSend(url);
+        // Sesudah laporan: simpan data transaksi 2 bulan terakhir dan coba lagi hari yang gagal.
+        // Kegagalan sinkronisasi tidak mengubah hasil pengiriman.
+        if (deps.syncSales && Date.now() - startedAt < SALES_SYNC_START_LIMIT) {
+          try {
+            const s = await deps.syncSales({ deadline: startedAt + SALES_SYNC_START_LIMIT });
+            result.sales_sync = { fetched_days: s.fetched_days, written_files: s.written_files, removed_files: s.removed_files, failed_days: s.failed.length, pending_days: s.pending.length, errors: s.errors.length };
+          } catch (err) {
+            console.error('[sales-sync]', err.message);
+            result.sales_sync = { error: err.code === 401 ? 'API key Markaz ditolak' : 'sinkronisasi gagal' };
+          }
+        }
+        return sendJson(res, 200, result);
       }
 
       if (req.method === 'GET' && route === 'lock') {
