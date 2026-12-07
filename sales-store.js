@@ -8,6 +8,7 @@ const DAY_MS = 86400000;
 export const WINDOW_DAYS = 62;
 export const FINAL_AFTER_DAYS = 3;
 const SYNC_CHUNK_DAYS = 7;
+const SYNC_INTERVAL_MS = 1500;
 const READ_TTL_MS = 10 * 60 * 1000;
 const PREFIX = 'sales/v1';
 // Field yang dipakai dashboard, Agent Tele, dan ekspor. Field Markaz lain tidak disimpan.
@@ -84,7 +85,11 @@ export function createSalesStore({ storage, platforms, fetchRange, today, now = 
   }
 
   // Ambil hari yang belum tersimpan dan coba ulang yang gagal sampai berhasil atau batas waktu habis.
-  async function sync({ deadline, concurrency = 3 }) {
+  // Dokumentasi Markaz: endpoint transaksi membaca database operasional → satu request pada satu waktu,
+  // dan maksimal 60 request/menit per API key (dipakai bersama dashboard). Sinkronisasi memakai 1 request
+  // berurutan dengan jarak minimal SYNC_INTERVAL_MS (±40/menit) agar masih ada sisa kuota untuk dashboard.
+  async function sync({ deadline, concurrency = 1, intervalMs = SYNC_INTERVAL_MS }) {
+    let nextStart = 0;
     const win = storeWindow(today());
     const summary = { window: win, fetched_days: 0, written_files: 0, removed_files: 0, failed: [], pending: [], errors: [] };
     const docs = new Map();
@@ -123,6 +128,11 @@ export function createSalesStore({ storage, platforms, fetchRange, today, now = 
         }
         if (now() >= deadline) return;
         const job = queue.splice(index, 1)[0];
+        if (nextStart > now()) {
+          if (nextStart >= deadline) { queue.push(job); return; }
+          await sleep(nextStart - now());
+        }
+        nextStart = now() + intervalMs;
         try {
           const rows = await fetchRange(job.slug, job.start, job.end);
           const byDay = new Map(datesBetween(job.start, job.end).map((d) => [d, []]));
@@ -142,7 +152,11 @@ export function createSalesStore({ storage, platforms, fetchRange, today, now = 
           }
         } catch (err) {
           if (err.code === 401 || err.code === 403) { fatal = err; return; }
-          if (job.start !== job.end) {
+          if (err.httpStatus === 429) {
+            // kuota per menit habis: tunggu, jangan pecah rentang (memecah justru menambah request)
+            nextStart = Math.max(nextStart, now() + (err.retryAfterMs || 60000));
+            queue.push({ ...job, error: err.message });
+          } else if (job.start !== job.end) {
             // rentang gagal → pecah dua supaya hari yang sehat tetap tersimpan
             const half = Math.floor(datesBetween(job.start, job.end).length / 2);
             const mid = addDays(job.start, half - 1);

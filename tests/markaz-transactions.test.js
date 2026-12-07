@@ -36,6 +36,19 @@ test('non-JSON gateway error and HTTP 429 are retried once', async () => {
   }
 });
 
+test('HTTP 429 waits for Retry-After; a long wait is returned to the caller instead of blocking', async () => {
+  const limited = (seconds) => ({ ...json(429, { status: false, message: 'Too Many Requests' }), headers: new Headers({ 'Retry-After': String(seconds) }) });
+  const delays = [];
+  let { fetchImpl, calls } = fakeFetch([limited(2), json(200, { status: true, data: [] })]);
+  await requestTransactions({ ...base, start: '2026-12-01', end: '2026-12-01', fetchImpl, retryDelay: async (ms) => { delays.push(ms); } });
+  assert.deepEqual(delays, [2000]);
+  assert.equal(calls.length, 2);
+
+  ({ fetchImpl, calls } = fakeFetch([limited(30), json(200, { status: true, data: [] })]));
+  await assert.rejects(requestTransactions({ ...base, start: '2026-12-01', end: '2026-12-01', fetchImpl }), (err) => err.httpStatus === 429 && err.retryAfterMs === 30000);
+  assert.equal(calls.length, 1);
+});
+
 test('persistent 5xx keeps httpStatus so the caller can split the range per day', async () => {
   const { fetchImpl, calls } = fakeFetch([json(503, { status: false }), json(503, { status: false, message: 'down' })]);
   await assert.rejects(requestTransactions({ ...base, start: '2026-12-01', end: '2026-12-01', fetchImpl }), (err) => err.httpStatus === 503 && err.code === 502);

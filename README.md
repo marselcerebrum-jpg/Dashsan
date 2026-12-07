@@ -76,7 +76,8 @@ npm test
   3 hari lalu disimpan di Vercel Blob privat `sales/v1/<platform>/<YYYY-MM>.json` (lokal: `.data/sales/`).
   Dashboard dan Agent Tele membaca hari tersimpan dari sana dan mengambil sisanya (3 hari terakhir,
   data lebih lama dari 2 bulan, atau hari yang belum tersimpan) langsung dari Markaz.
-  Sinkronisasi berjalan sesudah setiap cron Agent Tele (tiap 3 jam, juga saat jadwal kirim nonaktif):
+  Sinkronisasi berjalan sesudah setiap cron Agent Tele (tiap 3 jam, juga saat jadwal kirim nonaktif),
+  satu request berurutan ±40/menit sesuai batas Markaz (60/menit per API key, tanpa request paralel):
   hari yang gagal dipecah dan dicoba ulang sampai berhasil atau batas waktu habis, lalu dilanjutkan
   pada cron berikutnya. Hari gagal tidak pernah disimpan sebagai kosong. Cakupan dapat dicek di
   `GET /api/sales-store` (login dashboard).

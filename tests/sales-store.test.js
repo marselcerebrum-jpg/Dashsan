@@ -105,6 +105,37 @@ test('a day still failing at the deadline is not stored as empty and is reported
   assert.deepEqual(status.per_platform.find((p) => p.platform === 'jadibumn').missing, ['2026-11-20']);
 });
 
+test('sync sends one request at a time, at most 40 per minute, and waits on HTTP 429 without splitting', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const starts = [];
+  let limited = false;
+  let clockRef;
+  const { store, calls, now } = harness({
+    fetchRange: async (slug, start, end) => {
+      starts.push(clockRef());
+      active++; maxActive = Math.max(maxActive, active);
+      await Promise.resolve();
+      active--;
+      if (!limited && slug === 'jadibumn') {
+        limited = true;
+        throw Object.assign(new Error('Too Many Requests'), { httpStatus: 429, retryAfterMs: 20000 });
+      }
+      return rowsFor(slug, start, end);
+    },
+  });
+  clockRef = now;
+  const summary = await store.sync({ deadline: now() + 600000 });
+  assert.equal(maxActive, 1);
+  assert.equal(summary.failed.length + summary.pending.length, 0);
+  const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+  assert.ok(gaps.every((g) => g >= 1500), 'jarak antar request minimal 1,5 detik');
+  assert.ok(gaps.some((g) => g >= 20000), 'menunggu Retry-After setelah 429');
+  const first = calls.find(([slug]) => slug === 'jadibumn');
+  assert.equal(calls.filter((c) => c.join() === first.join()).length, 2, 'rentang yang kena 429 diulang utuh');
+  assert.equal(calls.filter(([slug, s, e]) => slug === 'jadibumn' && s >= first[1] && e <= first[2]).length, 2, 'tidak dipecah');
+});
+
 test('rejected API key stops the sync immediately', async () => {
   const { store, calls, now } = harness({ fetchRange: () => { throw Object.assign(new Error('Invalid API key'), { code: 401 }); } });
   await assert.rejects(store.sync({ deadline: now() + 200000 }), (err) => err.code === 401);

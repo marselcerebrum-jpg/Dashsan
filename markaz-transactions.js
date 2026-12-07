@@ -2,6 +2,10 @@
 const DAY_MS = 86400000;
 const transient = (status) => status === 429 || status >= 500;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function retryAfter(res) {
+  const seconds = Number(res.headers?.get?.('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 120) * 1000 : 1000;
+}
 
 export async function requestTransactions({ baseUrl, apiKey, authMode, platform, start, end, status = '', timeoutMs = 60000, fetchImpl = fetch, retryDelay = wait }) {
   const url = new URL(`${baseUrl}/api/transaction`);
@@ -35,10 +39,13 @@ export async function requestTransactions({ baseUrl, apiKey, authMode, platform,
     }
     if (!res.ok || body?.status === false) {
       const unauthorized = res.status === 401 || res.status === 403 || /api key/i.test(body?.message || '');
-      if (retry && !unauthorized && transient(res.status)) { await retryDelay(300); continue; }
+      // 429: Markaz membatasi 60 request/menit per API key; tunggu sesuai Retry-After (maks 5 detik di sini).
+      const retryAfterMs = res.status === 429 ? retryAfter(res) : 0;
+      if (retry && !unauthorized && transient(res.status) && retryAfterMs <= 5000) { await retryDelay(retryAfterMs || 300); continue; }
       throw Object.assign(new Error(body?.message || `API error HTTP ${res.status}`), {
         code: unauthorized ? 401 : 502,
         httpStatus: res.status,
+        ...(retryAfterMs ? { retryAfterMs } : {}),
       });
     }
     return Array.isArray(body.data) ? body.data : [];
