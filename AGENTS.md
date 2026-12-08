@@ -64,7 +64,7 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 - Browser memakai proxy internal `GET /api/transactions`, bukan API Markaz langsung.
 - `GET /api/config` menyediakan daftar platform, default, tanggal hari ini, dan status demo; jangan mengirim secret melalui endpoint ini.
 - Daftar platform berasal dari `PLATFORMS` di `server.js`, atau override env berformat `slug:Nama,slug:Nama`.
-- Default saat ini: `jadiasn`, `jadibumn`, `cerebrum`, `jadipolisi`, `jadiprajurit`, `jadisekdin`, `jadiojk`, `jadipppk`, `jadibeasiswa`, `jadipcpm`, `jagotpa`, `psikoteskerja`, `toeflacademy`, dan `jadippg`.
+- Default saat ini: `jadiasn`, `jadibumn`, `cerebrum`, `jadipolisi`, `jadiprajurit`, `jadisekdin`, `jadiojk`, `jadipppk`, `jadibeasiswa`, `jadipcpm`, `jagotpa`, `psikoteskerja`, `toeflacademy`, `jadippg`, dan `jagoukp` (JagoUKP, ditambahkan Des 2026; belum punya target default).
 - `all` adalah pilihan agregasi, bukan platform Markaz tersendiri. Hindari daftar platform yang berbeda antara dashboard, grup, dan target.
 
 ### Downloader harian
