@@ -3,8 +3,8 @@ import { createDownloaderPanel } from './downloaders.js';
 import { createConversionKpi } from './conversion.js';
 import { createPlatformDownloader, platformMetrics, incompletePlatformDownloaders } from './platform-performance.js';
 import { compareRange } from './comparison.js';
+import { STATUS_LABELS as STATUS, isCouponClaim } from './transaction-rules.js';
 
-const STATUS = ['Pending', 'Success', 'Expired', 'Canceled', 'Failed'];
 const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const DAYS_FULL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const PAGE_SIZE = 25;
@@ -14,7 +14,7 @@ const TYPE_COLOR = { Perdana: '--s1', Perpanjangan: '--s2', Upgrade: '--s3' };
 const $ = (id) => document.getElementById(id);
 // URL absolut tanpa user:password — fetch() menolak URL relatif bila halaman dibuka lewat https://user:pass@host
 const apiUrl = (p) => new URL(p, location.origin);
-const state = { config: null, trx: [], prev: [], page: 0, leads: [], charts: {}, cmp: null, allPlatforms: false, loadId: 0 };
+const state = { config: null, trx: [], prev: [], coupons: [], later: [], page: 0, leads: [], charts: {}, cmp: null, allPlatforms: false, loadId: 0 };
 
 // ---------- format ----------
 const rupiah = (n) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
@@ -157,7 +157,7 @@ function buildLeads(rows, later) {
     const products = [...new Set(p.attempts.map((t) => t.product))];
     leads.push({ ...last, attempts: p.attempts.length, products, firstDate: p.attempts.reduce((a, b) => (b.date < a.date ? b : a)).date });
   }
-  const priority = { 0: 0, 2: 1, 3: 2, 4: 1 };
+  const priority = { 0: 0, 2: 1, 3: 1, 4: 2 };
   leads.sort((a, b) => priority[a.status] - priority[b.status] || b.date.localeCompare(a.date));
   return { leads, converted };
 }
@@ -253,6 +253,10 @@ function renderInsights(rows, s, p, range) {
     out.push(`${repeatText}<b>${pct(renewShare)}</b> transaksi sukses adalah perpanjangan/upgrade dari customer lama. ${renewShare < 0.3 ? 'Peluang besar di program retensi: ingatkan customer yang masa aktifnya hampir habis untuk perpanjang.' : ''}`);
   }
 
+  if (state.coupons?.length) {
+    out.push(`${num(state.coupons.length)} klaim kupon/aktivasi (Rp0) tidak dihitung sebagai transaksi sukses, checkout, maupun pembeli; customer-nya tetap dikeluarkan dari daftar follow-up.`);
+  }
+
   $('insights').innerHTML = out.map((x) => `<li>${x}</li>`).join('');
 }
 
@@ -307,7 +311,7 @@ function renderTrend(rows, range) {
 function renderStatus(rows) {
   const counts = STATUS.map((_, i) => rows.filter((t) => t.status === i).length);
   const nominal = STATUS.map((_, i) => rows.filter((t) => t.status === i).reduce((a, t) => a + t.nominal, 0));
-  const colors = [css('--warn'), css('--good'), css('--neutral'), css('--neutral'), css('--bad')];
+  const colors = [css('--warn'), css('--good'), css('--neutral'), css('--bad'), css('--neutral')];
   chart('statusChart', {
     type: 'bar',
     data: { labels: STATUS, datasets: [{ label: 'Transaksi', data: counts, backgroundColor: colors, borderRadius: 4 }] },
@@ -648,7 +652,7 @@ function renderTrxTable() {
     { label: 'Bayar', render: (r) => esc(r.payment_method) },
     { label: 'Promo', render: (r) => esc(r.promo_code || '–') },
     { label: 'Nominal', num: true, render: (r) => rupiah(r.nominal) },
-    { label: 'Status', render: (r) => `<span class="pill s${r.status}">${esc(r.status_message || STATUS[r.status])}</span>` },
+    { label: 'Status', render: (r) => `<span class="pill s${r.status}">${esc(STATUS[r.status] || r.status_message)}</span>` },
   ], rows.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE));
   $('pageInfo').textContent = `Hal ${state.page + 1} / ${pages} • ${num(rows.length)} transaksi`;
   $('prevPage').disabled = state.page === 0;
@@ -720,11 +724,14 @@ async function load() {
     const laterReq = end < today ? fetchRange(platform, addDays(end, 1), today, '1') : Promise.resolve({ data: [] });
     const [cur, prev, later] = await Promise.all([fetchRange(platform, start, end), fetchRange(platform, cmp.start, cmp.end).catch(() => ({ data: [], failed: true })), laterReq]);
     if (requestId !== state.loadId) return;
+    // klaim kupon (Rp0) bukan penjualan: dipisah dari analisis, tetap dipakai untuk mengecualikan follow-up
+    const curRows = cur.data.map(normalize);
     state.later = later.data.map(normalize);
     state.cmp = cmp;
     state.allPlatforms = platform === 'all';
-    state.trx = cur.data.map(normalize);
-    state.prev = prev.data.map(normalize);
+    state.coupons = curRows.filter(isCouponClaim);
+    state.trx = curRows.filter((t) => !isCouponClaim(t));
+    state.prev = prev.data.map(normalize).filter((t) => !isCouponClaim(t));
     state.range = range;
     state.salesComplete = !cur.warnings?.length;
     platformDownloader.setContext({ platform, range });
@@ -750,7 +757,7 @@ async function load() {
 function render(range) {
   const s = summarize(state.trx);
   const p = summarize(state.prev);
-  const { leads, converted } = buildLeads(state.trx, state.later);
+  const { leads, converted } = buildLeads(state.trx, [...state.coupons, ...state.later]);
   state.leads = leads;
   state.leadsConverted = converted;
   renderKpis(s, p);

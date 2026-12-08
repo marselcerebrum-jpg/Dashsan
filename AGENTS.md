@@ -38,6 +38,7 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 | `all-insight.js` | Fakta/laporan All, agregat bulanan/tahunan, target default, dan variabel All |
 | `tg-account.js` | Enkripsi kredensial/sesi, login QR, komunitas, dan pengiriman melalui akun khusus |
 | `web/index.html` | Struktur Dashboard dan Agent Tele |
+| `web/transaction-rules.js` | Label status Markaz dan penanda klaim kupon, dipakai bersama browser, server, dan Agent Tele |
 | `web/app.js` | Filter, analisis dashboard, Chart.js, follow-up, template WhatsApp, dan CSV |
 | `web/comparison.js` | Rentang dan label pembanding tahun lalu, periode sebelumnya, dan bulan lalu |
 | `web/downloaders.js` | Panel downloader dashboard, pembanding, grafik, penanda data parsial, dan CSV |
@@ -83,7 +84,8 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 
 ### Status, waktu, dan closing
 
-- Status API: `0 Pending`, `1 Success`, `2 Expired`, `3 Canceled`, `4 Failed`.
+- Status API (dokumentasi IT Markaz, Des 2026): `0 Pending`, `1 Success`, `2 Expired`, `3 Failed`, `4 Canceled`. Label 3/4 sempat tertukar sebelum November 2026; API sekarang mengirim label ini untuk data lama dan baru. `4 Canceled` = checkout dibatalkan/digantikan checkout baru, bukan pembayaran gagal. Laporan Telegram: `gagal` = status 3, `batal` = status 4. Label dan aturan bersama ada di `web/transaction-rules.js`.
+- Klaim kupon/aktivasi (`is_claim_coupon`, status Success, nominal Rp0) tidak dihitung sebagai transaksi sukses, checkout, pembeli unik, maupun konversi (sama dengan `paid_transactions` Markaz). Omzet tidak berubah karena nominalnya 0. Pemilik klaim kupon tetap dikeluarkan dari daftar follow-up.
 - Semua batas hari, tanggal laporan, dan jadwal bisnis memakai **WIB (Asia/Jakarta, UTC+7)**. Jangan bergantung pada zona waktu mesin/Vercel/browser.
 - Transaksi sukses memakai `paid_date` yang valid untuk tanggal dan jam closing. Transaksi lain memakai `date`; sukses dengan tanggal bayar tidak valid mengikuti fallback kode yang ada.
 - `closing_date` diturunkan di server. Gunakan makna yang konsisten untuk KPI, tren, heatmap, dan laporan Telegram.

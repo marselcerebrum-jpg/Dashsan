@@ -1,6 +1,7 @@
 // Insight gabungan untuk grup "All": overview, sales per platform, pending/expired, target bulanan.
 // Total per bulan (bulan lalu, tahun ini, tahun lalu) dihitung sekali lalu disimpan di state.monthAgg,
 // jadi tiap pengiriman hanya mengambil data bulan berjalan.
+import { STATUS_FAILED, isCouponClaim } from './web/transaction-rules.js';
 
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -21,8 +22,9 @@ const monthKey = (s) => s.slice(0, 7);
 const monthStart = (key) => `${key}-01`;
 const monthEnd = (key) => { const [y, m] = key.split('-').map(Number); return ymd(new Date(Date.UTC(y, m, 0))); };
 const prevMonth = (key) => { const [y, m] = key.split('-').map(Number); return ymd(new Date(Date.UTC(y, m - 2, 1))).slice(0, 7); };
-const ok = (t) => Number(t.status) === 1;
-const closingTime = (t) => String(ok(t) && /^\d{4}-/.test(String(t.paid_date)) ? t.paid_date : t.date).slice(11, 19);
+// sukses berbayar: klaim kupon (Rp0) tidak dihitung sebagai penjualan/pembeli
+const ok = (t) => Number(t.status) === 1 && !isCouponClaim(t);
+const closingTime = (t) => String(Number(t.status) === 1 && /^\d{4}-/.test(String(t.paid_date)) ? t.paid_date : t.date).slice(11, 19);
 const personKey = (t) => String(t.customer_phone || '').replace(/\D/g, '').replace(/^(62|0)/, '') || String(t.customer_email || '').toLowerCase();
 const sumNom = (rows) => rows.reduce((a, t) => a + (Number(t.nominal) || 0), 0);
 
@@ -138,7 +140,7 @@ export async function buildAllFacts(deps, state) {
       kemarin_full: sumNom(y0.filter(ok)),
       pending: { hari_ini: t0.filter((t) => Number(t.status) === 0), kemarin: yNow.filter((t) => Number(t.status) === 0) },
       expired: { hari_ini: t0.filter((t) => Number(t.status) === 2), kemarin: yNow.filter((t) => Number(t.status) === 2) },
-      gagal: { hari_ini: sumNom(t0.filter((t) => Number(t.status) === 4)), kemarin: sumNom(yNow.filter((t) => Number(t.status) === 4)) },
+      gagal: { hari_ini: sumNom(t0.filter((t) => Number(t.status) === STATUS_FAILED)), kemarin: sumNom(yNow.filter((t) => Number(t.status) === STATUS_FAILED)) },
       bulan_ini: mtd,
       bulan_lalu: agg[`${slug}|${lastMonth}`]?.omzet ?? null,
       // bulan lalu: tgl 1 s/d kemarin-nya tanggal ini (penuh) + tanggal yang sama sampai jam sekarang

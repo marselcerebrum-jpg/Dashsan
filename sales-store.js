@@ -12,7 +12,9 @@ const SYNC_INTERVAL_MS = 1500;
 const READ_TTL_MS = 10 * 60 * 1000;
 const PREFIX = 'sales/v1';
 // Field yang dipakai dashboard, Agent Tele, dan ekspor. Field Markaz lain tidak disimpan.
-export const FIELDS = ['id', 'trx_id', 'date', 'paid_date', 'payment_method', 'nominal', 'promo_code', 'product', 'product_price', 'product_type', 'customer_name', 'customer_phone', 'customer_email', 'status', 'status_message'];
+// Dokumen tersimpan yang tidak memuat semua field ini dianggap kosong, lalu diisi ulang oleh sinkronisasi
+// berikutnya (pembaca memakai data live sementara itu).
+export const FIELDS = ['id', 'trx_id', 'date', 'paid_date', 'payment_method', 'nominal', 'promo_code', 'product', 'product_price', 'product_type', 'customer_name', 'customer_phone', 'customer_email', 'status', 'status_message', 'is_claim_coupon'];
 
 const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 const monthOf = (date) => date.slice(0, 7);
@@ -56,6 +58,7 @@ export function createSalesStore({ storage, platforms, fetchRange, today, now = 
     const raw = await storage.read(docPath(slug, month));
     if (!raw) return { v: 1, slug, month, fields: FIELDS, days: {} };
     const doc = JSON.parse(raw);
+    if (!FIELDS.every((f) => doc.fields?.includes(f))) return { v: 1, slug, month, fields: FIELDS, days: {} };
     return { ...doc, days: doc.days || {} };
   }
 

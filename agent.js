@@ -11,6 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { get as blobGet, put as blobPut } from '@vercel/blob';
 import * as account from './tg-account.js';
 import * as allIns from './all-insight.js';
+import { STATUS_CANCELED, STATUS_FAILED, isCouponClaim } from './web/transaction-rules.js';
 
 const TELEGRAM_TOKEN = () => process.env.TELEGRAM_BOT_TOKEN || '';
 const CLAUDE_MODEL = () => process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
@@ -236,7 +237,8 @@ function summarize(rows) {
     conversion_pct: pct(ok.length, rows.length),
     pending: rows.filter((t) => Number(t.status) === 0).length,
     expired: rows.filter((t) => Number(t.status) === 2).length,
-    gagal: rows.filter((t) => Number(t.status) === 4).length,
+    gagal: rows.filter((t) => Number(t.status) === STATUS_FAILED).length,
+    batal: rows.filter((t) => Number(t.status) === STATUS_CANCELED).length,
   };
 }
 
@@ -267,7 +269,7 @@ function leadsToday(today, recent) {
   return { jumlah_orang: list.length, masih_pending: list.filter((t) => Number(t.status) === 0).length, potensi_omzet: list.reduce((a, t) => a + (Number(t.nominal) || 0), 0) };
 }
 
-async function buildFacts(deps, platforms) {
+export async function buildFacts(deps, platforms) {
   const now = wibNow();
   const today = ymd(now);
   const cutoff = hhmmss(now);
@@ -288,7 +290,9 @@ async function buildFacts(deps, platforms) {
       }
     }
   }
-  const mine = rows.filter((t) => slugs.includes(t.platform));
+  // klaim kupon (Rp0) bukan penjualan/checkout; tetap dipakai untuk mengecualikan calon pembeli
+  const withCoupons = rows.filter((t) => slugs.includes(t.platform));
+  const mine = withCoupons.filter((t) => !isCouponClaim(t));
   const upToNow = (t) => closingTime(t) <= cutoff;
   const day = (d) => mine.filter((t) => t.closing_date === d);
   const yesterday = addDaysStr(today, -1);
@@ -315,12 +319,13 @@ async function buildFacts(deps, platforms) {
       produk_teratas_hari_ini: topBy(t0, (t) => t.product),
       metode_bayar_hari_ini: topBy(t0, (t) => t.payment_method, 5),
       promo_teratas_hari_ini: topBy(t0, (t) => promoCode(t.promo_code)),
-      calon_pembeli_belum_bayar_hari_ini: leadsToday(t0, r),
+      calon_pembeli_belum_bayar_hari_ini: leadsToday(t0, withCoupons.filter((t) => t.platform === slug)),
+      klaim_kupon_hari_ini: withCoupons.filter((t) => t.platform === slug && t.closing_date === today && isCouponClaim(t)).length,
     };
   });
   return {
     waktu: `${today} ${cutoff.slice(0, 5)} WIB`,
-    catatan: 'Data hari ini dihitung dari 00.00 WIB sampai jam sekarang; pembanding memakai rentang jam yang sama. Omzet = nominal transaksi sukses (termasuk biaya admin pembayaran). Transaksi sukses dihitung di tanggal bayar.',
+    catatan: 'Data hari ini dihitung dari 00.00 WIB sampai jam sekarang; pembanding memakai rentang jam yang sama. Omzet = nominal transaksi sukses (termasuk biaya admin pembayaran). Transaksi sukses dihitung di tanggal bayar. Klaim kupon (Rp0) tidak dihitung sebagai checkout/sukses. Gagal = status Failed; batal = checkout dibatalkan/digantikan checkout baru, bukan pembayaran gagal.',
     total: { hari_ini: summarize(day(today)), kemarin_jam_sama: summarize(day(yesterday).filter(upToNow)) },
     per_platform: perPlatform,
     peringatan_data: warnings,
@@ -493,6 +498,7 @@ export const MESSAGE_VARS = [
   ['conversion', 'Persen checkout yang jadi bayar'],
   ['pace', 'Omzet hari ini vs rata-rata 7 hari di jam yang sama'],
   ['gagal', 'Transaksi gagal hari ini'],
+  ['batal', 'Checkout dibatalkan/diganti checkout baru hari ini'],
   ['expired', 'Transaksi expired hari ini'],
   ['pending', 'Transaksi pending hari ini'],
   ['calon_pembeli', 'Orang yang checkout tapi belum bayar'],
@@ -570,6 +576,7 @@ function messageVars(group, facts) {
     conversion: h.conversion_pct == null ? '–' : fmtPct(h.conversion_pct),
     pace: pace == null ? '–' : `${pace}%`,
     gagal: String(h.gagal),
+    batal: String(h.batal),
     expired: String(h.expired),
     pending: String(h.pending),
     calon_pembeli: String(sum((p) => p.calon_pembeli_belum_bayar_hari_ini.jumlah_orang)),

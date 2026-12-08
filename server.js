@@ -14,6 +14,7 @@ import { createDownloaderService, requestDownloaderMetrics } from './downloader.
 import { createMarkazLimiter } from './markaz-limiter.js';
 import { badDayTtlMs, requestTransactions } from './markaz-transactions.js';
 import { blobStorage, createSalesStore, fileStorage, toRanges } from './sales-store.js';
+import { STATUS_LABELS } from './web/transaction-rules.js';
 import { del as blobDel, get as blobGet, list as blobList, put as blobPut } from '@vercel/blob';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -255,7 +256,7 @@ const DEMO_PRODUCTS = [
 ];
 const DEMO_NAMES = ['Salamah', 'Rizky', 'Dewi', 'Andi', 'Siti', 'Budi', 'Nur', 'Fajar', 'Putri', 'Agus', 'Rina', 'Hendra', 'Lestari', 'Yusuf', 'Wulan', 'Dimas', 'Indah', 'Arif', 'Maya', 'Ilham'];
 const DEMO_PAY = ['BNI', 'BRI', 'Mandiri', 'BCA', 'QRIS', 'DANA', 'OVO', 'ShopeePay'];
-const DEMO_STATUS_MSG = ['Pending', 'Success', 'Expired', 'Canceled', 'Failed'];
+const DEMO_STATUS_MSG = STATUS_LABELS;
 
 function demoTransactions(platform, start, end, status) {
   const out = [];
@@ -272,7 +273,7 @@ function demoTransactions(platform, start, end, status) {
       const time = `${String(hour).padStart(2, '0')}:${String(Math.floor(r() * 60)).padStart(2, '0')}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
       const pay = pick(r, DEMO_PAY, [18, 20, 12, 10, 22, 8, 5, 5]);
       const failBias = pay === 'Mandiri' ? 1.6 : 1;
-      const st = pick(r, [0, 1, 2, 3, 4], [4, 62, 20 * failBias, 8, 6 * failBias]);
+      const st = pick(r, [0, 1, 2, 3, 4], [4, 62, 20 * failBias, 6 * failBias, 8]);
       const promo = r() < 0.28 ? pick(r, ['CPNS26', 'HEMAT20', 'FLASHSALE', 'ALUMNI'], [40, 30, 20, 10]) : null;
       const disc = promo ? (promo === 'HEMAT20' ? 0.8 : promo === 'FLASHSALE' ? 0.7 : 0.9) : 1;
       const cust = Math.floor(r() * 900);
@@ -293,6 +294,7 @@ function demoTransactions(platform, start, end, status) {
         customer_email: `customer${cust}@example.com`,
         status: st,
         status_message: DEMO_STATUS_MSG[st],
+        is_claim_coupon: false,
       });
     }
     d = addDays(d, 1);

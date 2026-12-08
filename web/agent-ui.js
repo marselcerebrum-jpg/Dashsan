@@ -157,7 +157,7 @@ function renderHistory() {
   $('agHistory').innerHTML = '<thead><tr><th>Waktu</th><th>Grup</th><th>Pemicu</th><th>Status</th><th>Isi / error</th></tr></thead><tbody>' +
     (rows.length
       ? rows.map((h) => `<tr><td>${esc(fmtTime(h.at))}</td><td>${esc(h.title)}</td><td>${esc(h.trigger)}</td>
-          <td>${h.ok ? '<span class="pill s1">Terkirim</span>' : '<span class="pill s4">Gagal</span>'}</td>
+          <td>${h.ok ? '<span class="pill s1">Terkirim</span>' : '<span class="pill s3">Gagal</span>'}</td>
           <td class="ag-preview">${esc(h.ok ? h.preview : h.error)}</td></tr>`).join('')
       : '<tr><td class="empty" colspan="5">Belum ada pesan terkirim.</td></tr>') + '</tbody>';
 }

@@ -174,8 +174,8 @@ tbody tr:hover { background: var(--accent-soft); }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .s0 { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 .s1 { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good-text); }
-.s2, .s3 { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
-.s4 { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.s2, .s4 { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
+.s3 { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
 a.wa { color: var(--good-text); font-weight: 600; text-decoration: none; }
 .empty { color: var(--muted); text-align: center; padding: 24px; }
 

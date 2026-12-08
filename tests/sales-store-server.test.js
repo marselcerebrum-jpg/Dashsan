@@ -53,8 +53,13 @@ test('stored days are served from the store, the rest live, with the status filt
   const storedDay = shift(-10);
   const file = path.join(dir, 'sales', 'v1', 'jadiasn', `${storedDay.slice(0, 7)}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ v: 1, slug: 'jadiasn', month: storedDay.slice(0, 7), fields: ['trx_id', 'date', 'paid_date', 'status', 'nominal'], days: {
-    [storedDay]: { at: 'x', rows: [[`stored-${storedDay}-ok`, `${storedDay} 08:00:00`, `${storedDay} 08:10:00`, 1, 5000], [`stored-${storedDay}-pending`, `${storedDay} 13:00:00`, null, 0, 5000]] },
+  const { FIELDS } = await import('../sales-store.js');
+  const pack = (t) => FIELDS.map((f) => t[f] ?? null);
+  fs.writeFileSync(file, JSON.stringify({ v: 1, slug: 'jadiasn', month: storedDay.slice(0, 7), fields: FIELDS, days: {
+    [storedDay]: { at: 'x', rows: [
+      pack({ trx_id: `stored-${storedDay}-ok`, date: `${storedDay} 08:00:00`, paid_date: `${storedDay} 08:10:00`, status: 1, nominal: 5000, is_claim_coupon: false }),
+      pack({ trx_id: `stored-${storedDay}-pending`, date: `${storedDay} 13:00:00`, paid_date: null, status: 0, nominal: 5000, is_claim_coupon: false }),
+    ] },
   } }));
 
   requested.length = 0;
