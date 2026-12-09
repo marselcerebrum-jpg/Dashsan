@@ -44,7 +44,7 @@ Pertahankan arsitektur sederhana ini. Migrasi framework, database baru, bundler,
 | `web/downloaders.js` | Panel downloader dashboard, pembanding, grafik, penanda data parsial, dan CSV |
 | `web/downloader-data.js` | Pengambilan downloader dalam potongan pendek dan agregasi per platform lintas tanggal |
 | `web/platform-performance.js` | Mode performa platform, pembagi konversi, pemuatan seluruh periode, dan pembatalan request lama |
-| `web/customer-type.js` | Jenis pelanggan Perdana/Perpanjangan (termasuk upgrade) dari `product_type`, dipakai filter Pelanggan di Performa Produk |
+| `web/customer-type.js` | Jenis pelanggan Perdana/Perpanjangan (termasuk upgrade) dari `product_type`, dipakai kolom Pelanggan di Performa Produk |
 | `web/conversion.js` | Rasio pembeli unik terhadap downloader pada cakupan yang sama dan kartu KPI konversi |
 | `web/agent-ui.js` | Kunci menu, pengaturan grup/jadwal/template/target, pratinjau, SSE, dan accordion |
 | `web/styles.css` | Tema, token warna, responsivitas, dan komponen tampilan |

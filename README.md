@@ -26,7 +26,7 @@ API key dikirim di header `Authorization: <key>` (tanpa `Bearer`). Jika dashboar
 | **Tren harian** | Omzet, transaksi sukses, dan total checkout per hari |
 | **Status transaksi** | Berapa yang sukses vs pending/expired/batal/gagal |
 | **Metode pembayaran** | Omzet & tingkat sukses per metode |
-| **Performa produk** | Checkout, sukses, conversion, omzet, kontribusi; pilihan **Pelanggan** (Semua / Perdana / Perpanjangan, termasuk upgrade) dari jenis paket transaksi, tersimpan di browser |
+| **Performa produk** | Produk, kolom **Pelanggan** (Perdana / Perpanjangan, termasuk upgrade, dari jenis paket transaksi), checkout, sukses, conversion, omzet, kontribusi; produk yang dibeli perdana dan diperpanjang tampil sebagai baris terpisah |
 | **Performa per Platform** | Filter Pembeli (Checkout → Sukses) atau Konversi (Download → Sukses), omzet, pertumbuhan, dan kontribusi |
 | **Jam ramai** | Heatmap hari × jam — untuk jadwal broadcast/iklan & jam jaga CS |
 | **Tipe produk** | Perdana vs perpanjangan/upgrade |
