@@ -125,7 +125,18 @@
     </div>
 
     <section class="card" style="--card-c: var(--s5)">
-      <div class="card-head"><h2>Performa Produk</h2><span class="muted">Diurutkan berdasarkan omzet</span></div>
+      <div class="card-head">
+        <h2>Performa Produk</h2>
+        <div class="actions">
+          <label for="productCustomerType">Pelanggan</label>
+          <select id="productCustomerType">
+            <option value="all">Semua</option>
+            <option value="new">Perdana</option>
+            <option value="renewal">Perpanjangan</option>
+          </select>
+        </div>
+        <span class="muted" id="productNote" role="status" aria-live="polite">Diurutkan berdasarkan omzet</span>
+      </div>
       <div class="table-wrap"><table id="productTable"></table></div>
     </section>
 

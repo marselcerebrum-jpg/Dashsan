@@ -4,6 +4,7 @@ import { createConversionKpi } from './conversion.js';
 import { createPlatformDownloader, platformMetrics, incompletePlatformDownloaders } from './platform-performance.js';
 import { compareRange } from './comparison.js';
 import { STATUS_LABELS as STATUS, isCouponClaim } from './transaction-rules.js';
+import { filterByCustomerType, customerType, customerTypeLabel, isCustomerTypeValue } from './customer-type.js';
 
 const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const DAYS_FULL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -442,9 +443,20 @@ function renderPlatforms(rows, prevRows, s) {
   ], g);
 }
 
-function renderProducts(rows, s) {
+function renderProducts(allRows) {
+  const type = $('productCustomerType').value;
+  const rows = filterByCustomerType(allRows, type);
+  const s = summarize(rows);
   const g = groupBy(rows, (t) => t.product).sort((a, b) => b.revenue - a.revenue);
   const max = Math.max(1, ...g.map((x) => x.revenue));
+  let note = 'Diurutkan berdasarkan omzet';
+  if (type !== 'all') {
+    const totalRevenue = summarize(allRows).revenue;
+    note = `${customerTypeLabel(type)}${type === 'renewal' ? ' (termasuk upgrade)' : ''}: ${num(s.total)} checkout • ${num(s.success)} sukses • ${rupiah(s.revenue)} (${pct(totalRevenue ? s.revenue / totalRevenue : 0)} omzet periode) • diurutkan berdasarkan omzet`;
+    const unknown = allRows.filter((t) => !customerType(t)).length;
+    if (unknown) note += ` • ${num(unknown)} transaksi tanpa jenis paket hanya tampil di Semua`;
+  }
+  $('productNote').textContent = note;
   table('productTable', [
     { label: 'Produk', wrap: true, render: (r) => esc(r.key) },
     { label: 'Checkout', num: true, render: (r) => num(r.total) },
@@ -452,7 +464,7 @@ function renderProducts(rows, s) {
     { label: 'Conversion', num: true, render: (r) => `<span class="${r.conversion < s.conversion * 0.8 ? 'down' : ''}">${pct(r.conversion)}</span>` },
     { label: 'Omzet', num: true, render: (r) => rupiah(r.revenue) },
     { label: 'Kontribusi', render: (r) => `<div style="display:flex;gap:6px;align-items:center"><div class="bar" style="width:${Math.round((r.revenue / max) * 100)}px"></div><span class="muted">${pct(s.revenue ? r.revenue / s.revenue : 0)}</span></div>` },
-  ], g);
+  ], g, type === 'all' ? 'Tidak ada data' : `Tidak ada transaksi ${customerTypeLabel(type)} pada periode ini`);
 }
 
 // ---------- biaya admin & diskon promo ----------
@@ -768,7 +780,7 @@ function render(range) {
   renderPayment(state.trx);
   renderType(state.trx);
   renderHeatmap(state.trx);
-  renderProducts(state.trx, s);
+  renderProducts(state.trx);
   renderPromos(state.trx);
   renderCustomers(state.trx);
   renderLeads();
@@ -782,7 +794,7 @@ function showError(msg) {
 
 function saveFilters() {
   try {
-    localStorage.setItem('dashsan.filters', JSON.stringify({ platform: $('platform').value, compare: $('compare').value, preset: $('preset').value, start: $('startDate').value, end: $('endDate').value, platformMetricMode: $('platformMetricMode').value }));
+    localStorage.setItem('dashsan.filters', JSON.stringify({ platform: $('platform').value, compare: $('compare').value, preset: $('preset').value, start: $('startDate').value, end: $('endDate').value, platformMetricMode: $('platformMetricMode').value, productCustomerType: $('productCustomerType').value }));
   } catch { /* storage tidak tersedia */ }
 }
 function restoreFilters() {
@@ -792,6 +804,7 @@ function restoreFilters() {
     if ([...$('platform').options].some((o) => o.value === f.platform)) $('platform').value = f.platform;
     if (['yoy', 'prev', 'mom'].includes(f.compare)) $('compare').value = f.compare;
     if (['purchase', 'conversion'].includes(f.platformMetricMode)) $('platformMetricMode').value = f.platformMetricMode;
+    if (isCustomerTypeValue(f.productCustomerType)) $('productCustomerType').value = f.productCustomerType;
     $('preset').value = f.preset || '30';
     $('startDate').value = f.start || '';
     $('endDate').value = f.end || '';
@@ -813,6 +826,10 @@ async function init() {
     saveFilters();
   });
   $('reloadPlatformDownloaders').addEventListener('click', () => platformDownloader.retry());
+  $('productCustomerType').addEventListener('change', () => {
+    if (state.trx) renderProducts(state.trx);
+    saveFilters();
+  });
   const syncCustom = () => $('filters').classList.toggle('custom', $('preset').value === 'custom');
   syncCustom();
 
